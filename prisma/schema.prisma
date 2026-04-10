@@ -1,0 +1,31 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Order {
+  id               String          @id @default(cuid())
+  stripeSessionId  String          @unique
+  customerEmail    String
+  productId        String
+  productName      String
+  amountPaid       Int
+  status           String          @default("pending")
+  createdAt        DateTime        @default(now())
+  downloadToken    DownloadToken?
+}
+
+model DownloadToken {
+  id          String   @id @default(cuid())
+  token       String   @unique
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id])
+  productId   String
+  expiresAt   DateTime
+  downloadCount Int    @default(0)
+  createdAt   DateTime @default(now())
+}
