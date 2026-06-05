@@ -39,6 +39,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
+    // Holiday pack is a service order — no download token needed
+    if (productId === "holiday-pack") {
+      await prisma.order.create({
+        data: {
+          stripeSessionId: session.id,
+          customerEmail,
+          productId,
+          productName: "Done-For-You Holiday Content Pack",
+          amountPaid: session.amount_total ?? 39900,
+          status: "paid",
+        },
+      });
+
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+      const onboardingUrl = `${baseUrl}/holiday-pack/onboarding`;
+      await sendHolidayPackConfirmation({ to: customerEmail, onboardingUrl });
+      return NextResponse.json({ received: true });
+    }
+
     const product = getProductById(productId);
     if (!product) {
       console.error("Unknown productId in webhook:", productId);
@@ -87,6 +106,56 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ received: true });
+}
+
+async function sendHolidayPackConfirmation({
+  to,
+  onboardingUrl,
+}: {
+  to: string;
+  onboardingUrl: string;
+}) {
+  if (process.env.NODE_ENV === "development") {
+    console.log("📧 HOLIDAY PACK PURCHASE CONFIRMATION:");
+    console.log(`  To: ${to}`);
+    console.log(`  Onboarding URL: ${onboardingUrl}`);
+    return;
+  }
+
+  if (process.env.SMTP_HOST) {
+    const nodemailer = await import("nodemailer");
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: parseInt(process.env.SMTP_PORT ?? "587"),
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    });
+    await transporter.sendMail({
+      from: `"Holiday Content Pack" <${process.env.SMTP_FROM ?? "hello@example.com"}>`,
+      to,
+      subject: "Payment received — one quick step to get started",
+      html: `
+        <!DOCTYPE html>
+        <html>
+          <body style="font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 16px; color: #111827;">
+            <h1 style="font-size: 22px; font-weight: 700; margin-bottom: 8px;">Payment confirmed!</h1>
+            <p style="color: #374151; margin-bottom: 24px;">
+              Thanks for purchasing the Done-For-You Holiday Content Pack. To get started, please complete your short onboarding form — it takes about 5 minutes and tells us everything we need to build your branded content.
+            </p>
+            <div style="text-align: center; margin: 32px 0;">
+              <a href="${onboardingUrl}" style="background: #f59e0b; color: #111827; font-weight: 700; padding: 16px 32px; border-radius: 12px; text-decoration: none; font-size: 16px; display: inline-block;">
+                Complete Onboarding Form →
+              </a>
+            </div>
+            <p style="color: #6b7280; font-size: 14px;">
+              Your 40 custom holiday posts will be delivered within 7 business days of completing this form.
+            </p>
+            <hr style="margin: 32px 0; border: none; border-top: 1px solid #e5e7eb;" />
+            <p style="font-size: 12px; color: #9ca3af;">Questions? Reply to this email and we'll get back to you within one business day.</p>
+          </body>
+        </html>
+      `,
+    });
+  }
 }
 
 async function sendDownloadEmail({
